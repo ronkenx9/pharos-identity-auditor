@@ -95,13 +95,11 @@ export async function findIdentityByAddress(
       return getAgentIdentity(tokenId, rpc);
     }
   } catch (err) {
-    // Ignore and fallback
+    // RPC/registry unavailable — treat as "not found" rather than fabricating
+    return null;
   }
 
-  // Fallback / Mock registration for testnet demonstration if registry is uninitialized
-  return {
-    tokenId: '8004012931',
-    owner: agentAddress,
-    metadataURI: 'ipfs://QmZ1g8...agent-metadata.json',
-  };
+  // No ERC-8004 mint found for this address. Return null so callers can
+  // honestly report "not registered" instead of inventing an identity.
+  return null;
 }

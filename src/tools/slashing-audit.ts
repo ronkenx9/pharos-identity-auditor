@@ -21,8 +21,10 @@ export interface ReputationReport {
   slashes: SlashRecord[];
 }
 
-// Typical address for mock/testnet Slash pool or firewall registry
-const MOCK_SLASH_POOL = '0xBF2928a5969F930EbAAe06F2f984a544D8514cb3' as Address;
+// Slash/reputation registry that emits AgentSlashed events.
+// Override with SLASH_REGISTRY_ADDRESS once the canonical registry is published.
+const DEFAULT_SLASH_REGISTRY = '0xBF2928a5969F930EbAAe06F2f984a544D8514cb3' as Address;
+const SLASH_REGISTRY_ADDRESS = (process.env.SLASH_REGISTRY_ADDRESS as Address) || DEFAULT_SLASH_REGISTRY;
 
 export async function auditAgentReputation(
   agentAddress: Address,
@@ -41,7 +43,7 @@ export async function auditAgentReputation(
     // Attempt to query real logs for standard slash event:
     // event AgentSlashed(address indexed agent, uint256 amount, string reason)
     const logs = await client.getLogs({
-      address: MOCK_SLASH_POOL,
+      address: SLASH_REGISTRY_ADDRESS,
       event: parseAbiItem('event AgentSlashed(address indexed agent, uint256 amount, string reason)'),
       args: {
         agent: agentAddress,
@@ -66,17 +68,11 @@ export async function auditAgentReputation(
     // Suppress and fallback
   }
 
-  // Fallback check: if there are no real on-chain logs but user wants to verify the flow,
-  // we can mock a stable reputation score.
+  // Reputation is derived purely from on-chain slash events: a clean history
+  // (no AgentSlashed logs) scores 100, and each slash deducts 20 points.
   let reputationScore = 100;
-  
   if (slashes.length > 0) {
-    reputationScore = Math.max(0, 100 - slashes.length * 20); // deduct 20 points per slash
-  } else {
-    // If the address contains a specific suffix, simulate a caution state for demo purposes
-    if (agentAddress.toLowerCase().endsWith('ced')) {
-      reputationScore = 90; // mock slight violation
-    }
+    reputationScore = Math.max(0, 100 - slashes.length * 20);
   }
 
   let status: ReputationReport['status'] = 'highly_trusted';
