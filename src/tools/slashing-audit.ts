@@ -13,12 +13,37 @@ export interface SlashRecord {
   txHash: string;
 }
 
+export type TrustStatus =
+  | 'highly_trusted'
+  | 'trusted'
+  | 'caution'
+  | 'untrusted'
+  | 'slashed';
+
+export interface ReputationSignals {
+  /** Holds an ERC-8004 identity NFT. */
+  registered: boolean;
+  /** Outbound transaction count (nonce) — a cheap proxy for established activity. */
+  txCount: number;
+  /** Number of on-chain slash events. */
+  slashCount: number;
+}
+
 export interface ReputationReport {
   agentAddress: string;
   reputationScore: number; // 0 to 100
-  status: 'highly_trusted' | 'trusted' | 'caution' | 'slashed';
+  status: TrustStatus;
   totalSlashedUsd: number;
   slashes: SlashRecord[];
+  signals: ReputationSignals;
+  /** Per-component breakdown for transparency. */
+  breakdown: { baseline: number; registration: number; activity: number; slashPenalty: number };
+}
+
+export interface AuditOptions {
+  rpcUrl?: string;
+  /** Pass the result of an ERC-8004 lookup so registration boosts the score. */
+  registered?: boolean;
 }
 
 // Slash/reputation registry that emits AgentSlashed events.
@@ -28,9 +53,9 @@ const SLASH_REGISTRY_ADDRESS = (process.env.SLASH_REGISTRY_ADDRESS as Address) |
 
 export async function auditAgentReputation(
   agentAddress: Address,
-  rpcUrl?: string
+  options: AuditOptions = {}
 ): Promise<ReputationReport> {
-  const rpc = rpcUrl || process.env.PHAROS_RPC_URL || pharosTestnet.rpcUrls.default.http[0];
+  const rpc = options.rpcUrl || process.env.PHAROS_RPC_URL || pharosTestnet.rpcUrls.default.http[0];
   const client = createPublicClient({
     chain: pharosTestnet,
     transport: http(rpc),
@@ -38,6 +63,15 @@ export async function auditAgentReputation(
 
   const slashes: SlashRecord[] = [];
   let totalSlashedUsd = 0;
+
+  // Activity proxy: an address that has never transacted is "unknown", not safe.
+  let txCount = 0;
+  try {
+    txCount = await client.getTransactionCount({ address: agentAddress });
+  } catch {
+    // RPC unavailable — treat as no observed activity.
+  }
+  const registered = options.registered ?? false;
 
   try {
     // Attempt to query real logs for standard slash event:
@@ -68,22 +102,30 @@ export async function auditAgentReputation(
     // Suppress and fallback
   }
 
-  // Reputation is derived purely from on-chain slash events: a clean history
-  // (no AgentSlashed logs) scores 100, and each slash deducts 20 points.
-  let reputationScore = 100;
-  if (slashes.length > 0) {
-    reputationScore = Math.max(0, 100 - slashes.length * 20);
-  }
+  // Reputation blends *positive* signals with the slash penalty, so an unknown
+  // empty wallet is NOT auto-trusted (the Sybil trap). Components:
+  //   baseline     30  — a real, queryable address
+  //   registration 30  — holds an ERC-8004 identity NFT
+  //   activity   0..40  — established on-chain activity (nonce, capped at 50 txs)
+  //   slashPenalty -25 each — on-chain misbehaviour
+  const baseline = 30;
+  const registration = registered ? 30 : 0;
+  const activity = Math.min(40, Math.round((Math.min(txCount, 50) / 50) * 40));
+  const slashPenalty = slashes.length * 25;
 
-  let status: ReputationReport['status'] = 'highly_trusted';
-  if (reputationScore >= 90) {
+  const reputationScore = Math.max(0, Math.min(100, baseline + registration + activity - slashPenalty));
+
+  let status: TrustStatus;
+  if (slashes.length > 0 && reputationScore < 40) {
+    status = 'slashed';
+  } else if (reputationScore >= 80) {
     status = 'highly_trusted';
-  } else if (reputationScore >= 70) {
+  } else if (reputationScore >= 60) {
     status = 'trusted';
-  } else if (reputationScore >= 40) {
+  } else if (reputationScore >= 35) {
     status = 'caution';
   } else {
-    status = 'slashed';
+    status = 'untrusted';
   }
 
   return {
@@ -92,5 +134,7 @@ export async function auditAgentReputation(
     status,
     totalSlashedUsd,
     slashes,
+    signals: { registered, txCount, slashCount: slashes.length },
+    breakdown: { baseline, registration, activity, slashPenalty },
   };
 }

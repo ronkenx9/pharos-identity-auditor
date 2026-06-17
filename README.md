@@ -11,15 +11,31 @@ ADDRESS ──▶ ERC-8004 LOOKUP ──▶ SLASH AUDIT ──▶ TRUST REPORT
 
 ## What it does
 1. **Identity resolution** — finds the agent's ERC-8004 mint via `Transfer` logs, reads `ownerOf` / `tokenURI`.
-2. **Reputation audit** — queries `AgentSlashed` events from the slash registry.
-3. **Trust scoring** — 100 for a clean history, −20 per slash, mapped to `highly_trusted | trusted | caution | slashed`.
+2. **Reputation audit** — blends positive signals with on-chain slash events.
+3. **Signed attestation** — issues a portable, verifiable `ReputationAttestation` other Skills can trust offline.
+
+## Sybil-resistant scoring
+An unknown empty wallet is the *least* trustworthy thing on-chain, so it is **not** auto-trusted. The score blends:
+
+| Component | Points |
+|---|---|
+| baseline (a real, queryable address) | 30 |
+| ERC-8004 registration | +30 |
+| on-chain activity (nonce, capped at 50 txs) | 0…+40 |
+| each slash event | −25 |
+
+→ a brand-new unregistered wallet scores **30 (caution/untrusted)**; a registered, active, clean agent scores **100**. Status: `highly_trusted | trusted | caution | untrusted | slashed`, with a transparent per-component breakdown in the result.
+
+## Attestations
+`PHAROS_ATTEST_REPUTATION` audits an agent and emits an EIP-712 `ReputationAttestation` (`subject, score, status, slashCount, txCount, registered, auditor, issuedAt, expiresAt`). `PHAROS_VERIFY_ATTESTATION` validates the auditor's signature and expiry — so `warden-firewall` allowlists and `agent-pay` ("don't pay the untrusted") can consume a signed trust claim without re-running the audit.
 
 ## Honest by design
-This Skill **never fabricates data**. If no ERC-8004 mint is found, it reports *Not Registered* (not a fake token). Reputation is derived purely from on-chain slash events — there are no demo shortcuts or simulated scores. Point the registry at the canonical contract with `SLASH_REGISTRY_ADDRESS` when published.
+Never fabricates data. No ERC-8004 mint → *Not Registered* (not a fake token). Reputation uses only real on-chain signals; no demo shortcuts. Point the slash registry at the canonical contract with `SLASH_REGISTRY_ADDRESS`.
 
 ## Invariants
-- **Read-only** — inspects contract state and logs; never moves funds.
-- Reputation scored 0–100 from real slash events only.
+- **Read-only** audit — inspects contract state and logs; never moves funds.
+- Score 0–100 derived only from real on-chain signals.
+- Attestations are tamper-evident: any field change invalidates the auditor signature.
 
 ## Quickstart
 ```bash
@@ -27,8 +43,9 @@ npm install
 cp .env.example .env        # PHAROS_RPC_URL (+ optional SLASH_REGISTRY_ADDRESS)
 npm run build
 
-npm run dev -- --wallet 0xAgentAddress
-npm run mcp                  # MCP server
+npm run dev -- --wallet 0xAgentAddress              # audit
+npm run dev -- --wallet 0xAgentAddress --attest      # audit + issue signed attestation
+npm run mcp                  # MCP server (audit / attest / verify-attestation)
 ```
 
 ## Network

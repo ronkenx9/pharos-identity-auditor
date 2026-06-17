@@ -1,5 +1,5 @@
 import { PharosAgentKit, startMcpServer } from 'pharos-agent-kit';
-import { pharosAuditAgentAction } from './actions/identity-actions.js';
+import { ACTIONS } from './actions/identity-actions.js';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -8,9 +8,13 @@ const privateKey = process.env.WALLET_PRIVATE_KEY || '0x000000000000000000000000
 const rpcUrl = process.env.PHAROS_RPC_URL || 'https://atlantic.dplabs-internal.com';
 
 const agent = new PharosAgentKit(privateKey, rpcUrl);
+// Expose the key so the attestation action can sign with it.
+(agent as any).privateKey = privateKey;
 
 const actions = {
-  PHAROS_AUDIT_AGENT: pharosAuditAgentAction as any,
+  PHAROS_AUDIT_AGENT: ACTIONS.PHAROS_AUDIT_AGENT as any,
+  PHAROS_ATTEST_REPUTATION: ACTIONS.PHAROS_ATTEST_REPUTATION as any,
+  PHAROS_VERIFY_ATTESTATION: ACTIONS.PHAROS_VERIFY_ATTESTATION as any,
 };
 
 async function main() {
