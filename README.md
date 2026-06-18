@@ -48,6 +48,13 @@ npm run dev -- --wallet 0xAgentAddress --attest      # audit + issue signed atte
 npm run mcp                  # MCP server (audit / attest / verify-attestation)
 ```
 
+## Environment
+| Var | Required | Purpose |
+|---|---|---|
+| `PHAROS_RPC_URL` | no (defaults to testnet) | Pharos RPC endpoint |
+| `WALLET_PRIVATE_KEY` | only to issue attestations | Auditor signing key (auditing itself is read-only) |
+| `SLASH_REGISTRY_ADDRESS` | no | Override the registry emitting `AgentSlashed` events |
+
 ## Network
 Pharos Atlantic testnet — chain id `688689`, RPC `https://atlantic.dplabs-internal.com`. Identity registry: `0x8004A818BFB912233c491871b3d84c89A494BD9e`.
 
